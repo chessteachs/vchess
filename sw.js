@@ -1,16 +1,17 @@
-const C='bc2';
+const C='bc3',SF='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
-  const cacheable=u.origin===location.origin||u.hostname==='cdn.jsdelivr.net';
-  if(!cacheable)return;
+  let req=e.request,own=u.origin===location.origin;
+  if(own&&u.pathname.includes('/sf/')){req=new Request(SF+u.pathname.split('/sf/')[1]);own=false}
+  else if(!own&&u.hostname!=='cdn.jsdelivr.net')return;
   e.respondWith(caches.open(C).then(async c=>{
-    if(u.origin===location.origin){
-      try{const r=await fetch(e.request);if(r.ok)c.put(e.request,r.clone());return r}
-      catch(_){return(await c.match(e.request))||Response.error()}
+    if(own){
+      try{const r=await fetch(req);if(r.ok)c.put(req,r.clone());return r}
+      catch(_){return(await c.match(req))||Response.error()}
     }
-    const h=await c.match(e.request);if(h)return h;
-    const r=await fetch(e.request);if(r.ok||r.type==='opaque')c.put(e.request,r.clone());return r;
+    const h=await c.match(req);if(h)return h;
+    const r=await fetch(req);if(r.ok||r.type==='opaque')c.put(req,r.clone());return r;
   }));
 });
