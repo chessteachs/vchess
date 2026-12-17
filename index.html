@@ -8,7 +8,7 @@ button{font-size:22px;padding:18px 40px;border-radius:14px;border:0;background:#
 <body><div id="s"><button id="go">Start</button></div><div id="l"></div>
 <script type="module">
 const MOVETIME=100, MODEL='Xenova/whisper-small.en', MIN_LEVEL=0.004; // lower MIN_LEVEL = more sensitive to whispers
-const SF_JS='https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.js';
+const SF_JS='sf/stockfish-19-lite-single.js';
 const $=i=>document.getElementById(i),S=$('s'),L=$('l');
 const log=t=>{L.textContent=(t+'\n'+L.textContent).slice(0,500)},st=t=>S.textContent=t;
 let Chess,asr,sf,onBest,chess,color=null,speaking=false,ready=false,lastSaid='',chain=Promise.resolve();
