@@ -1,4 +1,4 @@
-const C='bc1',SF='https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/';
+const C='bc1',SF='https://cdn.jsdelivr.net/npm/stockfish@16.0.0/';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 self.addEventListener('fetch',e=>{
