@@ -75,10 +75,18 @@ async function mic(){const stream=await navigator.mediaDevices.getUserMedia({aud
     else{pre.push(x);if(pre.length>2)pre.shift()}
     if(on&&seg.length>26)fin()};
   const z=ac.createGain();z.gain.value=0;src.connect(p);p.connect(z);z.connect(ac.destination)}
-const initSF=()=>new Promise(r=>{sf=new Worker('sf/stockfish-nnue-16-single.js');
-  sf.onmessage=e=>{const m=String(e.data);
-    if(m==='uciok'){send('setoption name Hash value 128');send('setoption name Skill Level value 20');send('isready')}
-    else if(m==='readyok')r();else if(m.startsWith('bestmove')&&onBest)onBest(m.split(' ')[1])};send('uci')});
+const initSF=async()=>{let name='stockfish-nnue-16-single.js';
+  try{const j=await(await fetch('https://data.jsdelivr.com/v1/packages/npm/stockfish@16.0.0')).json();
+    const flat=(a,p='')=>a.flatMap(f=>f.type==='file'?[p+f.name]:flat(f.files,p+f.name+'/'));
+    const all=flat(j.files).filter(f=>f.startsWith('src/'));log('files: '+all.join(' '));
+    const c=all.find(f=>/single.*\.js$/.test(f)&&!/no-worker/i.test(f));if(c)name=c.slice(4)}catch(e){log('list failed')}
+  log('using '+name);
+  return new Promise((res,rej)=>{sf=new Worker('sf/'+name);
+    const t=setTimeout(()=>rej(new Error('Stockfish timeout: '+name)),90000);
+    sf.onerror=e=>{clearTimeout(t);rej(new Error('Stockfish failed to load: '+name+' '+(e.message||'')))};
+    sf.onmessage=e=>{const m=String(e.data);
+      if(m==='uciok'){send('setoption name Hash value 128');send('setoption name Skill Level value 20');send('isready')}
+      else if(m==='readyok'){clearTimeout(t);res()}else if(m.startsWith('bestmove')&&onBest)onBest(m.split(' ')[1])};send('uci')})};
 $('go').onclick=async()=>{try{
   speechSynthesis.speak(new SpeechSynthesisUtterance(''));
   navigator.storage?.persist?.();
