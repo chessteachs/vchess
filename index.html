@@ -80,16 +80,17 @@ const loadSF=async name=>{const url='sf/'+name;
     let r;try{r=await fetch(u)}catch(e){throw new Error('cannot fetch '+u)}
     log(u+' -> '+r.status);if(!r.ok)throw new Error(u+' returned '+r.status+(navigator.serviceWorker.controller?'':' (service worker not active)'))}
   return new Promise((res,rej)=>{sf=new Worker(url);
-    const t=setTimeout(()=>rej(new Error('timeout')),120000);
+    let n=0,got=false;const iv=setInterval(()=>{if(got)clearInterval(iv);else send('uci')},3000);
+    const t=setTimeout(()=>{clearInterval(iv);rej(new Error('timeout'))},/lite/.test(name)?45000:150000);
     sf.onerror=e=>{clearTimeout(t);rej(new Error('Worker crashed '+(e.message||'')+' '+(e.filename||'')+':'+(e.lineno||'')))};
-    sf.onmessage=e=>{const m=String(e.data);
-      if(m==='uciok'){send('setoption name Hash value 32');send('setoption name Skill Level value 20');send('isready')}
+    sf.onmessage=e=>{const m=String(e.data);if(n++<12)log('sf: '+m.slice(0,70));
+      if(m==='uciok'){got=true;send('setoption name Hash value 32');send('setoption name Skill Level value 20');send('isready')}
       else if(m==='readyok'){clearTimeout(t);res()}else if(m.startsWith('bestmove')&&onBest)onBest(m.split(' ')[1])};send('uci')})};
-const initSF=async()=>{let names=['stockfish-19-single.js','stockfish-19-lite-single.js'];
+const initSF=async()=>{let names=['stockfish-19-lite-single.js','stockfish-19-single.js'];
   try{const j=await(await fetch('https://unpkg.com/stockfish@19.0.1/bin/?meta')).json();
     const f=j.files.map(x=>({n:x.path.split('/').pop(),s:x.size}));log('bin: '+f.map(x=>x.n+' '+Math.round(x.s/1e6)+'MB').join(', '));
     const js=f.map(x=>x.n).filter(n=>/single.*\.js$/.test(n)&&!/no-worker/i.test(n));
-    if(js.length)names=[...js.filter(n=>!/lite/.test(n)),...js.filter(n=>/lite/.test(n))]}catch(e){log('list failed: '+e.message)}
+    if(js.length)names=[...js.filter(n=>/lite/.test(n)),...js.filter(n=>!/lite/.test(n))]}catch(e){log('list failed: '+e.message)}
   let err;for(const n of names){try{log('trying '+n);await loadSF(n);log('Stockfish: '+n);return}catch(e){err=e;log(n+': '+e.message);try{sf.terminate()}catch(_){}}}
   throw err||new Error('no Stockfish build found')};
 $('go').onclick=async()=>{try{
