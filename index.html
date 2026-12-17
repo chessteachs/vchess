@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Earbud Stockfish</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px;
+      gap: 12px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill {
+      background: #161b22;
+      border: 1px solid #30363d;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #9ba3b4;
+    }
+    .pill.ok { color: #3fb950; border-color: #238636; }
+    .pill.err { color: #f85149; border-color: #da3633; }
+    button {
+      background: #21262d;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    button:active { background: #30363d; }
+    .card {
+      background: #161b22;
+      border: 1px solid #21262d;
+      border-radius: 16px;
+      padding: 18px 14px;
+      text-align: center;
+    }
+    .label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #8b949e;
+      margin-bottom: 4px;
+    }
+    .turn { font-size: 15px; color: #c9d1d9; margin-bottom: 12px; }
+    .reply {
+      font-size: 38px;
+      font-weight: 800;
+      color: #3fb950;
+      min-height: 46px;
+      margin: 6px 0;
+    }
+    .spoken { font-size: 15px; color: #8b949e; min-height: 20px; }
+    .alert {
+      margin-top: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      background: rgba(88, 166, 255, 0.12);
+      color: #58a6ff;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.err { background: rgba(248, 81, 73, 0.15); color: #ff7b72; }
+    .mic-btn {
+      width: 100%;
+      padding: 20px 16px;
+      font-size: 19px;
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+      border-radius: 14px;
+    }
+    .mic-btn.listening { background: #da3633; border-color: #f85149; }
+    .type-row {
+      display: flex;
+      gap: 8px;
+    }
+    input[type="text"] {
+      flex: 1;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .voice-btn {
+      background: #238636;
+      border-color: #2ea043;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <span class="pill" id="engineStatus">Engine: Loading...</span>
+    <span class="pill" id="voiceStatus">Voice: Tap Test</span>
+    <button id="sideBtn" type="button">You: White</button>
+  </div>
+
+  <div class="card">
+    <div class="turn" id="turnInfo">White to move</div>
+    <div class="label">Stockfish Says</div>
+    <div class="reply" id="replyText">—</div>
+    <div class="spoken" id="spokenText">Waiting for move...</div>
+    <div class="alert" id="alertBox"></div>
+  </div>
+
+  <button class="mic-btn" id="listenBtn" type="button">Tap to Speak Move</button>
+
+  <form class="type-row" id="moveForm">
+    <input type="text" id="moveInput" placeholder="Or type move: e4, nf3, castle" autocomplete="off" autocorrect="off" autocapitalize="none" />
+    <button type="submit">Play</button>
+  </form>
+
+  <div class="grid">
+    <button class="voice-btn" id="testVoiceBtn" type="button">Test Voice / Audio</button>
+    <button id="repeatBtn" type="button">Repeat Reply</button>
+    <button id="castleBtn" type="button">Castle (O-O)</button>
+    <button id="queensideBtn" type="button">Queenside (O-O-O)</button>
+    <button id="undoBtn" type="button">Undo Move</button>
+    <button id="resetBtn" type="button">New Game</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script>
+    const game = new Chess();
+    let playAs = 'w';
+    let engine = null;
+    let engineReady = false;
+    let busy = false;
+    let lastSpokenReply = 'Voice check. Earbud connected.';
+
+    const elEngine = document.getElementById('engineStatus');
+    const elVoice = document.getElementById('voiceStatus');
+    const elTurn = document.getElementById('turnInfo');
+    const elReply = document.getElementById('replyText');
+    const elSpoken = document.getElementById('spokenText');
+    const elAlert = document.getElementById('alertBox');
+    const listenBtn = document.getElementById('listenBtn');
+    const moveInput = document.getElementById('moveInput');
+
+    function showAlert(msg, isErr = false) {
+      elAlert.textContent = msg;
+      elAlert.className = isErr ? 'alert show err' : 'alert show';
+    }
+
+    function clearAlert() {
+      elAlert.className = 'alert';
+    }
+
+    function speak(text, rate = 1.0) {
+      lastSpokenReply = text;
+      if (!('speechSynthesis' in window)) {
+        elVoice.textContent = 'Voice: Unsupported';
+        elVoice.className = 'pill err';
+        showAlert('This browser blocks speechSynthesis. Open the file in Safari.', true);
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US';
+        u.rate = rate;
+        u.volume = 1.0;
+
+        u.onstart = () => {
+          elVoice.textContent = 'Voice: Speaking';
+          elVoice.className = 'pill ok';
+        };
+        u.onend = () => {
+          elVoice.textContent = 'Voice: Ready';
+          elVoice.className = 'pill ok';
+        };
+        u.onerror = () => {
+          elVoice.textContent = 'Voice: Blocked';
+          elVoice.className = 'pill err';
+          showAlert('iOS blocked voice output. Check Silent switch or open in Safari.', true);
+        };
+
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        elVoice.textContent = 'Voice: Error';
+        elVoice.className = 'pill err';
+      }
+    }
+
+    function sanToSpoken(san) {
+      if (!san) return '';
+      const clean = san.replace(/[+#]/g, '');
+      if (clean === 'O-O-O') return 'queenside castle';
+      if (clean === 'O-O') return 'castle';
+      const pieceMap = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
+      const first = clean[0];
+      if (pieceMap[first]) {
+        return `${pieceMap[first]} ${clean.slice(1).replace('x', ' takes ')}`.trim();
+      }
+      return clean.replace('x', ' takes ');
+    }
+
+    function normalizeInput(raw) {
+      let s = raw.toLowerCase().trim().replace(/[.,!?-]/g, ' ').replace(/\s+/g, ' ');
+      if (s.includes('queen side') || s.includes('queenside') || s.includes('long castle') || s === 'o o o') return 'O-O-O';
+      if (s.includes('castle') || s === 'o o') return 'O-O';
+      s = s
+        .replace(/\bnight\b|\bknight\b/g, 'n')
+        .replace(/\bking\b/g, 'k')
+        .replace(/\bqueen\b/g, 'q')
+        .replace(/\brook\b/g, 'r')
+        .replace(/\bbishop\b/g, 'b')
+        .replace(/\btakes\b|\bcapture\b/g, 'x')
+        .replace(/\bfor\b/g, '4')
+        .replace(/\bto\b|\btoo\b/g, '2')
+        .replace(/\bwan\b|\bwon\b/g, '1')
+        .replace(/\btree\b/g, '3')
+        .replace(/\bfive\b/g, '5')
+        .replace(/\bsix\b/g, '6')
+        .replace(/\bseven\b/g, '7')
+        .replace(/\beight\b/g, '8')
+        .replace(/\bbe\b/g, 'b')
+        .replace(/\bsee\b|\bsea\b/g, 'c')
+        .replace(/\bdee\b/g, 'd')
+        .replace(/\beff\b/g, 'f')
+        .replace(/\bjee\b|\bgee\b/g, 'g')
+        .replace(/\bach\b/g, 'h');
+      return s.replace(/\s+/g, '');
+    }
+
+    function updateTurnLabel() {
+      elTurn.textContent = `${game.turn() === 'w' ? 'White' : 'Black'} to move (You are ${playAs === 'w' ? 'White' : 'Black'})`;
+    }
+
+    function tryApplyMove(inputText) {
+      if (!inputText.trim()) return;
+      if (busy) {
+        showAlert('Engine is still thinking...');
+        return;
+      }
+      clearAlert();
+      const candidate = normalizeInput(inputText);
+      const legalMoves = game.moves({ verbose: true });
+
+      let matched = legalMoves.find(m => m.san.toLowerCase() === candidate.toLowerCase());
+      if (!matched && candidate.length >= 4) {
+        const from = candidate.slice(0, 2);
+        const to = candidate.slice(2, 4);
+        const promo = candidate.length > 4 ? candidate[4].toLowerCase() : 'q';
+        matched = legalMoves.find(m => m.from === from && m.to === to && (!m.promotion || m.promotion === promo));
+      }
+      if (!matched) {
+        matched = legalMoves.find(m => m.san.replace(/[+#x]/g, '').toLowerCase() === candidate.toLowerCase());
+      }
+
+      if (!matched) {
+        showAlert(`Could not match "${inputText}" to a legal move.`, true);
+        speak('Illegal or unclear move');
+        return;
+      }
+
+      game.move(matched);
+      elSpoken.textContent = `Played: ${matched.san}`;
+      updateTurnLabel();
+
+      if (game.game_over()) {
+        elReply.textContent = 'Game Over';
+        speak('Game over');
+        return;
+      }
+      askStockfish();
+    }
+
+    function askStockfish() {
+      if (!engineReady || busy) return;
+      busy = true;
+      elReply.textContent = '...';
+      elSpoken.textContent = 'Stockfish thinking...';
+      engine.postMessage('position fen ' + game.fen());
+      engine.postMessage('go movetime 800');
+    }
+
+    async function initStockfish() {
+      try {
+        const res = await fetch('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');
+        const code = await res.text();
+        const blob = new Blob([code], { type: 'application/javascript' });
+        engine = new Worker(URL.createObjectURL(blob));
+        engine.onmessage = (e) => {
+          const line = typeof e.data === 'string' ? e.data : '';
+          if (line === 'uciok') {
+            engine.postMessage('isready');
+          } else if (line === 'readyok') {
+            engineReady = true;
+            elEngine.textContent = 'Engine: Ready';
+            elEngine.className = 'pill ok';
+            if (playAs === 'b' && game.turn() === 'w') askStockfish();
+          } else if (line.startsWith('bestmove ')) {
+            const best = line.split(' ')[1];
+            busy = false;
+            if (!best || best === '(none)') {
+              elReply.textContent = 'Game Over';
+              speak('Game over');
+              return;
+            }
+            const moveObj = game.move({
+              from: best.slice(0, 2),
+              to: best.slice(2, 4),
+              promotion: best.length > 4 ? best[4] : 'q'
+            });
+            updateTurnLabel();
+            if (moveObj) {
+              const spoken = sanToSpoken(moveObj.san);
+              elReply.textContent = moveObj.san;
+              elSpoken.textContent = `Earbud: "${spoken}"`;
+              speak(spoken);
+            }
+          }
+        };
+        engine.postMessage('uci');
+      } catch (err) {
+        elEngine.textContent = 'Engine: Failed';
+        elEngine.className = 'pill err';
+        showAlert('Could not load Stockfish. Check internet connection.', true);
+      }
+    }
+
+    function startVoiceInput() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showAlert('Voice input is not supported in Koder preview. Open in Safari or type the move below.', true);
+        return;
+      }
+      clearAlert();
+      const rec = new SpeechRec();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      listenBtn.classList.add('listening');
+      listenBtn.textContent = 'Listening... Speak Now';
+
+      rec.onresult = (event) => {
+        const transcript = event.results[0][0].transcript || '';
+        tryApplyMove(transcript);
+      };
+      rec.onerror = (event) => {
+        listenBtn.classList.remove('listening');
+        listenBtn.textContent = 'Tap to Speak Move';
+        if (event.error === 'not-allowed') {
+          showAlert('Mic blocked by Koder preview. Type the move below, or host on HTTPS and open in Safari.', true);
+        } else {
+          showAlert(`Mic error: ${event.error}`, true);
+        }
+      };
+      rec.onend = () => {
+        listenBtn.classList.remove('listening');
+        listenBtn.textContent = 'Tap to Speak Move';
+      };
+      rec.start();
+    }
+
+    listenBtn.addEventListener('click', startVoiceInput);
+    document.getElementById('moveForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      tryApplyMove(moveInput.value);
+      moveInput.value = '';
+    });
+    document.getElementById('testVoiceBtn').addEventListener('click', () => {
+      speak('Voice check. Knight f3.');
+      showAlert('Testing earbud speech: "Voice check. Knight f3."');
+    });
+    document.getElementById('repeatBtn').addEventListener('click', () => speak(lastSpokenReply));
+    document.getElementById('castleBtn').addEventListener('click', () => tryApplyMove('O-O'));
+    document.getElementById('queensideBtn').addEventListener('click', () => tryApplyMove('O-O-O'));
+    document.getElementById('undoBtn').addEventListener('click', () => {
+      busy = false;
+      game.undo();
+      updateTurnLabel();
+      elReply.textContent = '—';
+      elSpoken.textContent = 'Move undone';
+      speak('Undone');
+    });
+    document.getElementById('sideBtn').addEventListener('click', (e) => {
+      playAs = playAs === 'w' ? 'b' : 'w';
+      e.target.textContent = `You: ${playAs === 'w' ? 'White' : 'Black'}`;
+      updateTurnLabel();
+      if (playAs === 'b' && game.turn() === 'w' && engineReady && !busy) askStockfish();
+    });
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      busy = false;
+      game.reset();
+      clearAlert();
+      elReply.textContent = '—';
+      elSpoken.textContent = 'New game started';
+      updateTurnLabel();
+      speak('New game');
+      if (playAs === 'b' && engineReady) askStockfish();
+    });
+
+    updateTurnLabel();
+    initStockfish();
+  </script>
+</body>
+</html>
