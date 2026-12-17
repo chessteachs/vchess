@@ -75,11 +75,11 @@ async function mic(){const stream=await navigator.mediaDevices.getUserMedia({aud
     else{pre.push(x);if(pre.length>2)pre.shift()}
     if(on&&seg.length>26)fin()};
   const z=ac.createGain();z.gain.value=0;src.connect(p);p.connect(z);z.connect(ac.destination)}
-const initSF=async()=>{let name='stockfish-nnue-16-single.js';
+const initSF=async()=>{let name='bin/stockfish-nnue-16-single.js';
   try{const j=await(await fetch('https://data.jsdelivr.com/v1/packages/npm/stockfish@16.0.0')).json();
     const flat=(a,p='')=>a.flatMap(f=>f.type==='file'?[p+f.name]:flat(f.files,p+f.name+'/'));
-    const all=flat(j.files).filter(f=>f.startsWith('src/'));log('files: '+all.join(' '));
-    const c=all.find(f=>/single.*\.js$/.test(f)&&!/no-worker/i.test(f));if(c)name=c.slice(4)}catch(e){log('list failed')}
+    const all=flat(j.files).filter(f=>!f.startsWith('src/'));log('files: '+all.join(' '));
+    const c=all.find(f=>/single.*\.js$/.test(f)&&!/no-worker/i.test(f));if(c)name=c}catch(e){log('list failed')}
   log('using '+name);
   return new Promise((res,rej)=>{sf=new Worker('sf/'+name);
     const t=setTimeout(()=>rej(new Error('Stockfish timeout: '+name)),90000);
